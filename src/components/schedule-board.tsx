@@ -4,6 +4,7 @@ import { Plus, RefreshCw } from "lucide-react";
 import { useEffect, useState } from "react";
 import { request } from "@/lib/api";
 import { type ScheduleWithLive, type ScheduleInput, type ScheduleResponse } from "@/types/schedule";
+import { DeleteDialog } from "./delete-dialog";
 import { ScheduleCard } from "./schedule-card";
 import { ScheduleEditor } from "./schedule-editor";
 import { useMemberDirectory, useMemberId } from "./workspace";
@@ -14,6 +15,7 @@ export function ScheduleBoard() {
   const memberId = useMemberId();
   const [schedules, setSchedules] = useState<ScheduleWithLive[] | null>(null);
   const [editor, setEditor] = useState<ScheduleWithLive | "new" | null>(null);
+  const [deleting, setDeleting] = useState<ScheduleWithLive | null>(null);
   const [revision, setRevision] = useState(0);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
@@ -54,6 +56,14 @@ export function ScheduleBoard() {
     await write(event ? `/api/schedules/${event.id}` : "/api/schedules", event ? "PUT" : "POST", input, event ? "予定を更新しました。" : "予定を追加しました。");
   }
 
+  async function remove(id: string) {
+    await request(`/api/schedules/${encodeURIComponent(id)}`, { method: "DELETE" });
+    setSchedules((current) => current?.filter((schedule) => schedule.id !== id) ?? null);
+    setRevision((value) => value + 1);
+    setNotice("予定を削除しました。");
+    window.dispatchEvent(new Event("bankatsu-schedule-updated"));
+  }
+
   function vote(id: string, memberId: string, response: ScheduleResponse) {
     return write(`/api/schedules/${id}/responses`, "PUT", { memberId, ...response }, "回答を保存しました。");
   }
@@ -75,8 +85,14 @@ export function ScheduleBoard() {
       {!schedules && !error && <p className="rounded-2xl border border-line bg-panel p-6 text-sm text-muted">読み込み中…</p>}
       {schedules?.length === 0 && <p className="rounded-2xl border border-line bg-panel p-6 text-sm text-muted">予定がありません。</p>}
       <div className="grid items-start gap-4 lg:grid-cols-2">
-        {schedules?.map((schedule) => <ScheduleCard key={schedule.id} schedule={schedule} members={members} memberId={memberId} onEdit={() => setEditor(schedule)} onVote={(id, response) => vote(schedule.id, id, response)} />)}
+        {schedules?.map((schedule) => <ScheduleCard key={schedule.id} schedule={schedule} members={members} memberId={memberId} onEdit={() => setEditor(schedule)} onDelete={() => setDeleting(schedule)} onVote={(id, response) => vote(schedule.id, id, response)} />)}
       </div>
+      {deleting && <DeleteDialog
+        title={`予定「${deleting.title}」を削除しますか？`}
+        description={deleting.liveId ? "候補日・回答・通知を削除します。紐づくライブとチケットは残ります。" : "候補日・回答・通知を削除します。この操作は取り消せません。"}
+        onClose={() => setDeleting(null)}
+        onDelete={() => remove(deleting.id)}
+      />}
       {editor && <ScheduleEditor event={editor === "new" ? undefined : editor} onSave={save} onClose={() => setEditor(null)} />}
     </>
   );

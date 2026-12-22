@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowUpRight, CalendarDays, ChevronDown, CircleCheck, Pencil, Plus } from "lucide-react";
+import { ArrowUpRight, CalendarDays, ChevronDown, CircleCheck, Pencil, Plus, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { hasAnswered, SCHEDULE_STATUSES, SCHEDULE_TYPES, SCHEDULE_VOTES, type Schedule, type ScheduleWithLive, type ScheduleResponse, type ScheduleVote } from "@/types/schedule";
@@ -12,10 +12,11 @@ type Props = {
   members: MemberReference[];
   memberId: string;
   onEdit: () => void;
+  onDelete: () => void;
   onVote: (memberId: string, response: ScheduleResponse) => Promise<void>;
 };
 
-export function ScheduleCard({ schedule, members, memberId, onEdit, onVote }: Props) {
+export function ScheduleCard({ schedule, members, memberId, onEdit, onDelete, onVote }: Props) {
   const [answering, setAnswering] = useState(false);
   const active = members.filter((member) => !member.disabled);
   const answered = active.filter((member) => hasAnswered(schedule.candidates, schedule.responses[member.uid]));
@@ -35,7 +36,10 @@ export function ScheduleCard({ schedule, members, memberId, onEdit, onVote }: Pr
             </div>
             <h2 id={`${schedule.id}-title`} className="text-lg font-bold wrap-anywhere sm:text-xl">{schedule.title}</h2>
           </div>
-          <button type="button" aria-label={`${schedule.title}を編集`} onClick={onEdit} className="button-secondary size-11 shrink-0 px-0"><Pencil size={16} aria-hidden="true" /></button>
+          <div className="flex shrink-0 gap-2">
+            <button type="button" aria-label={`${schedule.title}を編集`} onClick={onEdit} className="button-secondary size-11 px-0"><Pencil size={16} aria-hidden="true" /></button>
+            <button type="button" aria-label={`${schedule.title}を削除`} aria-haspopup="dialog" onClick={onDelete} className="button-secondary size-11 px-0 text-danger"><Trash2 size={16} aria-hidden="true" /></button>
+          </div>
         </div>
         {schedule.decidedDate && <div className="flex flex-wrap items-center gap-2 rounded-xl bg-green-soft px-3 py-2.5 text-sm font-semibold text-green-ink"><CalendarDays size={17} aria-hidden="true" />確定日時 <JstDate value={schedule.decidedDate} /></div>}
         {schedule.fields.length > 0 && (

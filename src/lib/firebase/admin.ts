@@ -1,5 +1,5 @@
 import { applicationDefault, cert, getApps, initializeApp } from "firebase-admin/app";
-import { getAuth } from "firebase-admin/auth";
+import { getAuth, type UserRecord } from "firebase-admin/auth";
 import { getFirestore } from "firebase-admin/firestore";
 import { FirebaseAuthApi, FirestoreApi, type FirebaseDocument, type FirestoreTransaction } from "../../types/firebase.ts";
 import { isEnabledProfile } from "./membership.ts";
@@ -17,11 +17,34 @@ function app() {
   return initializeApp({ projectId, credential }, "tequila");
 }
 
+function hasAuthError(cause: unknown, code: string) {
+  return cause && typeof cause === "object" && "code" in cause && cause.code === code;
+}
+
 export class AdminAuth extends FirebaseAuthApi {
   async authenticate(request?: Request) {
     const token = request?.headers.get("authorization")?.match(/^Bearer (\S+)$/i)?.[1];
     const identity = token && await this.verifyIdToken(token);
     return identity ? { mode: "firebase", uid: identity.uid } as const : null;
+  }
+
+  async findOrCreateUser(email: string, displayName: string) {
+    const auth = getAuth(app());
+    let user: UserRecord;
+    try {
+      user = await auth.getUserByEmail(email);
+    } catch (cause) {
+      if (!hasAuthError(cause, "auth/user-not-found")) throw cause;
+      try {
+        user = await auth.createUser({ email, displayName });
+      } catch (createError) {
+        if (!hasAuthError(createError, "auth/email-already-exists")) throw createError;
+        user = await auth.getUserByEmail(email);
+      }
+    }
+    // The portal signs in with Google. Don't authorize an unrelated sign-in identity.
+    if (user.providerData.some((provider) => provider.providerId !== "google.com" || provider.email?.toLowerCase() !== email)) return null;
+    return { uid: user.uid, disabled: user.disabled };
   }
 
   verifyIdToken(token: string) {
@@ -69,6 +92,9 @@ export class AdminFirestore extends FirestoreApi {
       },
       async get(name, id) {
         return (await transaction.get(db.collection(name).doc(id))).exists;
+      },
+      allowMember(id) {
+        transaction.set(db.collection("memberAllowlist").doc(id), {});
       },
       async hasEnabledMember(id) {
         const profile = await transaction.get(db.collection("users").doc(id));

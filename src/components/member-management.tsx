@@ -40,7 +40,7 @@ export function MemberManagement() {
         method: id ? "PATCH" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input),
       });
       setEditor(null);
-      setNotice(input.disabled === undefined ? "メンバー情報を保存しました。" : input.disabled ? "メンバーを無効化しました。" : "メンバーを再有効化しました。");
+      setNotice(input.disabled === undefined ? (id ? "メンバー情報を保存しました。" : "メンバーを登録しました。") : input.disabled ? "メンバーを無効化しました。" : "メンバーを再有効化しました。");
       refresh();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "メンバー情報を更新できませんでした。");
@@ -93,7 +93,7 @@ export function MemberManagement() {
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="flex min-w-0 items-center gap-3">
                     <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-subtle text-green-ink"><UserRound size={18} aria-hidden="true" /></span>
-                    <div><p className="font-semibold wrap-anywhere">{member.displayName}</p><p className="text-sm wrap-anywhere text-muted">{member.part}</p></div>
+                    <div><p className="font-semibold wrap-anywhere">{member.displayName}</p><p className="text-sm wrap-anywhere text-muted">{member.part}</p>{member.email && <p className="text-sm wrap-anywhere text-muted">{member.email}</p>}</div>
                     <span className={`shrink-0 rounded-md px-2 py-1 text-xs font-medium ${member.disabled ? "bg-subtle text-muted" : "bg-green-soft text-green-ink"}`}>{member.disabled ? "無効" : "有効"}</span>
                   </div>
                   <div className="flex flex-wrap gap-2">
@@ -135,18 +135,24 @@ function DeleteMemberDialog({ member, busy, close, confirm }: { member: TaskMemb
   );
 }
 
-function ProfileForm({ member, busy, close, save }: { member?: TaskMember; busy: boolean; close: () => void; save: (profile: MemberProfile) => void }) {
+function ProfileForm({ member, busy, close, save }: { member?: TaskMember; busy: boolean; close: () => void; save: (profile: MemberProfile & { email?: string }) => void }) {
   const [displayName, setDisplayName] = useState(member?.displayName ?? "");
   const [part, setPart] = useState(member?.part ?? "");
+  const [email, setEmail] = useState("");
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!busy) save({ displayName, part });
+    if (!busy) save(member ? { displayName, part } : { displayName, part, email: email.trim() });
   }
   return (
     <form onSubmit={submit} className="space-y-3">
       <fieldset disabled={busy} className="grid min-w-0 gap-3 sm:grid-cols-2">
         <label className="grid gap-1 text-sm font-semibold">表示名<input className="form-control font-normal" required maxLength={60} value={displayName} onChange={(event) => setDisplayName(event.target.value)} /></label>
         <label className="grid gap-1 text-sm font-semibold">パート<input className="form-control font-normal" required maxLength={24} placeholder="例 Vo、Gt、Dr" value={part} onChange={(event) => setPart(event.target.value)} /></label>
+        {!member && <label className="grid gap-1 text-sm font-semibold sm:col-span-2">
+          メールアドレス
+          <input className="form-control font-normal" type="email" autoComplete="off" required maxLength={254} value={email} onChange={(event) => setEmail(event.target.value)} />
+          <span className="font-normal text-muted">本人がGoogleログインに使うメールアドレスを入力してください。</span>
+        </label>}
       </fieldset>
       <div className="flex flex-wrap justify-end gap-2">
         <button type="button" className="button-secondary" disabled={busy} onClick={close}>キャンセル</button>

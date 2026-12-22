@@ -28,15 +28,15 @@ async function members(): Promise<MemberDirectory> {
   return response.json();
 }
 
-async function createMember(displayName: string): Promise<TaskMember> {
-  const response = await addMember(await request("POST", { displayName, part: "Gt" }));
+async function createMember(displayName: string, email: string): Promise<TaskMember> {
+  const response = await addMember(await request("POST", { displayName, part: "Gt", email }));
   assert.equal(response.status, 201);
   return (await response.json()).member;
 }
 
 test("半年経過後の明示的な削除だけを受け付け、担当・回答・出欠・支払・紹介者の履歴を残す", async ({ mock }) => {
   mock.timers.enable({ apis: ["Date"], now: new Date("2026-08-31T12:15:00+09:00") });
-  const { uid, displayName } = await createMember("過去のメンバー");
+  const { uid, displayName } = await createMember("過去のメンバー", "retention@example.test");
   const task = await addTask(await request("POST", { title: "担当履歴", assigneeId: uid }));
   assert.equal(task.status, 201);
   const candidate = "2026-10-01T18:00";
@@ -89,7 +89,7 @@ test("半年経過後の明示的な削除だけを受け付け、担当・回�
 
 test("再有効化で期限を解除し、既存プロフィールの旧TTLフィールドを除去する", async ({ mock }) => {
   mock.timers.enable({ apis: ["Date"], now: new Date("2026-03-01T00:00:00Z") });
-  const { uid } = await createMember("再有効化するメンバー");
+  const { uid } = await createMember("再有効化するメンバー", "reactivation@example.test");
   const patch = async (disabled: boolean) => updateMember(await request("PATCH", { disabled }), ctx(uid));
   assert.equal((await patch(true)).status, 200);
   const restored = await patch(false);

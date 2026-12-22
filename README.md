@@ -4,7 +4,7 @@
 
 ## ローカル起動
 
-Node.js 22 以上で実行します。
+Node.js 24.x で実行します。npm は Node.js に同梱のものを使用します。
 
 ```sh
 npm ci
@@ -56,7 +56,7 @@ npm run dev
 | --- | --- | --- |
 | `users` | メンバー UID | `TaskMember`。無効化したメンバーは `disabledAt` を持つ |
 | `memberHistory` | メンバー UID | 削除後も履歴に表示する UID と表示名 |
-| `memberAllowlist` | Firebase Auth の UID | ドキュメントの存在で許可を判定。運用者が Firebase コンソールから管理 |
+| `memberAllowlist` | Firebase Auth の UID | ドキュメントの存在で許可を判定。メンバー登録時にサーバーが作成 |
 | `tasks` | タスク ID | `Task` |
 | `taskImports` | インポート ID | リクエスト内容と登録件数 |
 | `schedules` | 予定 ID | `Schedule` |
@@ -72,7 +72,7 @@ npm run dev
 
 1. Firebase プロジェクトで Firestore と Authentication の Google プロバイダを有効にし、アプリのドメインを Authentication の承認済みドメインに登録します。
 2. `firestore.rules` のルールを対象プロジェクトに反映します。Firebase Admin SDK 用に Application Default Credentials を設定します。Vercel でサービスアカウントを使う場合は、`FIREBASE_CLIENT_EMAIL` と `FIREBASE_PRIVATE_KEY` をサーバー専用の環境変数に設定できます。
-3. ログインを許可するユーザーごとに、Firebase Auth の UID をドキュメント ID として `memberAllowlist/{uid}` と `users/{uid}` を作成します。後者には文字列の `displayName`、`part` と真偽値の `disabled: false` を登録します。管理画面で追加したプロフィールは名簿用です。Firebase Auth の許可設定は運用者が管理します。
+3. 初期メンバーは Firebase Auth の UID をドキュメント ID として `memberAllowlist/{uid}` と `users/{uid}` を作成します。後者には `displayName`、`part`、`disabled: false` を登録します。以降はメンバー管理の追加フォームで本人の Google ログイン用メールアドレスを登録してください。Firebase Auth は同じメールアドレスでアカウントをリンクする設定を使用します。
 4. ローカルでは `.env.local` に設定値を入力します。Vercel では同じ項目を対象環境の環境変数に追加します。Web アプリと Admin SDK のプロジェクト ID を一致させ、`TEQUILA_BACKEND=firebase` に変更してから起動または再デプロイします。Google Drive の一覧 API は引き続きモックを返します。
 
 ```dotenv
@@ -89,7 +89,32 @@ Admin SDK にサービスアカウントを指定する場合は、`FIREBASE_CLI
 
 `TEQUILA_PUBLIC_ORIGIN` には来場者向け予約で使用する公開サイトの HTTPS オリジンを設定します。発行する共有リンクもこのオリジンを使います。Vercel の別名ドメインやプレビュー URL で管理画面を利用する場合も、共有リンクの宛先は設定した公開サイトです。
 
-Google の本人確認後に、アプリのサーバーがメンバー資格を判定します。登録のない UID、許可リストにない UID、無効化されたプロフィールは管理セッションを取得できません。Firebase Authentication にアカウントが作成されても、アプリのメンバー登録は運用者が行います。
+Google の本人確認後に、アプリのサーバーがメンバー資格を判定します。登録のない UID、許可リストにない UID、無効化されたプロフィールは管理セッションを取得できません。メンバー管理から追加すると、サーバーが Firebase Auth でアカウントを作成または取得し、その UID でプロフィールとログイン許可を同一トランザクションに保存します。保存に失敗した場合は同じメールアドレスで再登録できます。以前にアプリ独自の ID で登録したプロフィールは、履歴を保持するため自動統合しません。
+
+### Firebase 側でのログイン制限
+
+`functions/` のブロッキング関数は、クライアントからの新規登録およびログイン時に Firebase が渡す UID を `memberAllowlist/{uid}` と `users/{uid}` に照合します。許可リストにあり、プロフィールが有効な UID だけログインできます。Admin SDK によるメンバー登録と、Vercel 側の JWT・メンバー照合は引き続き使用します。すでに発行されたトークンでアプリにアクセスする場合も、サーバー側で有効状態を確認します。
+
+1. 対象 Firebase プロジェクトの Authentication を Identity Platform に切り替えます。Cloud Functions のデプロイには Blaze プランが必要です。Google プロバイダと同じメールアドレスでアカウントをリンクする設定を有効にし、匿名認証は無効にします。ブロッキング関数が実行されないカスタム認証は、このアプリでは使用しません。
+2. 初期ユーザーの Firebase Auth の UID と、有効な `users/{uid}` および `memberAllowlist/{uid}` を同じプロジェクトで確認します。Cloud Functions の実行サービスアカウントには Firestore の読み取り権限が必要です。
+3. Node.js 24 で次のコマンドを実行します。デプロイ先には `FIREBASE_PROJECT_ID` と同じ値を指定します。
+
+```sh
+npm ci --prefix functions
+npm test --prefix functions
+npx firebase-tools@latest login
+npx firebase-tools@latest deploy --only functions:tequila-auth --project YOUR_FIREBASE_PROJECT_ID
+```
+
+4. Authentication の設定で新規作成とログインのブロッキング関数が登録されたことを確認します。初期ユーザー、メンバー管理で追加した有効ユーザー、未登録ユーザー、無効化済みユーザーでログインを確認します。
+
+ブロッキング関数を削除する場合は、先に Authentication の設定から該当トリガーを解除します。Firebase の関数は Vercel と別にデプロイします。 [Firebase のブロッキング関数](https://firebase.google.com/docs/auth/extend-with-blocking-functions) · [Firebase の料金プラン](https://firebase.google.com/docs/projects/billing/firebase-pricing-plans)
+
+### Firebase Admin と Vercel の実行設定
+
+Vercel の Production と、Firebase を使う Preview 環境に `NODE_OPTIONS=--experimental-require-module` を追加してから再デプロイします。既存の `NODE_OPTIONS` があれば、その値にこのフラグを追加します。現在の Firebase Admin の間接依存 `jwks-rsa` が `jose` を読み込むために、Vercel の公式設定で Node.js の `require(esm)` を有効にします。ビルドは標準の `npm run build` を使います。 [Vercel の Node.js 実行設定](https://vercel.com/docs/functions/runtimes/node-js/advanced-node-configuration)
+
+`package.json` と `.nvmrc` で Node.js のメジャーを揃え、`npm ci` で `package-lock.json` の依存バージョンを再現します。Firebase Admin や直接依存を更新する場合は、対象を指定して更新し、ロックファイルを一緒に更新します。Node.js 24 で下記の検証を実行し、Vercel の Preview で Google ログインと管理画面のデータ取得を確認してから本番へ反映します。
 
 ### 無効化したメンバーの削除
 

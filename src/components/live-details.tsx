@@ -1,8 +1,12 @@
 "use client";
 
-import { ArrowLeft, CalendarDays, ListMusic, Pencil, Ticket } from "lucide-react";
+import { ArrowLeft, CalendarDays, ListMusic, Pencil, Ticket, Trash2 } from "lucide-react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+import { request } from "@/lib/api";
 import { SCHEDULE_STATUSES } from "@/types/schedule";
+import { DeleteDialog } from "./delete-dialog";
 import { AfterPartyRoster } from "./after-party-roster";
 import { LiveFinance } from "./live-finance";
 import { JstDate } from "./jst-date";
@@ -10,6 +14,8 @@ import { LiveLoadState } from "./live-load-state";
 import { useLiveData } from "./use-live-data";
 
 export function LiveDetails({ id }: { id: string }) {
+  const router = useRouter();
+  const [deleting, setDeleting] = useState(false);
   const { data, error, retry, finance } = useLiveData(id);
   const live = data?.lives[0];
   const scheduleHref = live?.schedule ? `/schedules#${encodeURIComponent(live.schedule.id)}` : null;
@@ -33,6 +39,7 @@ export function LiveDetails({ id }: { id: string }) {
             <div className="flex flex-wrap gap-2">
               <Link href={`/lives/${encodeURIComponent(id)}/tickets`} className="button-primary"><Ticket size={16} aria-hidden="true" />チケット管理</Link>
               <Link href={`/lives/${encodeURIComponent(id)}/edit`} className="button-secondary"><Pencil size={16} aria-hidden="true" />ライブを編集</Link>
+              <button type="button" className="button-secondary text-danger" aria-haspopup="dialog" onClick={() => setDeleting(true)}><Trash2 size={16} aria-hidden="true" />ライブを削除</button>
             </div>
           </div>
           <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
@@ -59,6 +66,15 @@ export function LiveDetails({ id }: { id: string }) {
           <div className="mt-4">
             <AfterPartyRoster settings={live.afterParty} members={data.members} editHref={`/lives/${encodeURIComponent(id)}/edit#after-party`} />
           </div>
+          {deleting && <DeleteDialog
+            title={`ライブ「${live.title}」を削除しますか？`}
+            description="チケット予約・打ち上げ情報・受付リンクも削除します。紐づいた日程調整の予定は残ります。"
+            onClose={() => setDeleting(false)}
+            onDelete={async () => {
+              await request(`/api/lives/${encodeURIComponent(id)}`, { method: "DELETE" });
+              router.replace("/lives");
+            }}
+          />}
         </>
       )}
     </>

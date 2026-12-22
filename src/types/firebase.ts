@@ -22,7 +22,8 @@ export type FirebaseDocument = { id: string; value: Collections[CollectionName];
 
 export abstract class FirestoreTransaction {
   abstract list(collection: CollectionName): Promise<FirebaseDocument[]>;
-  abstract get(collection: "memberAllowlist", id: string): Promise<boolean>;
+  abstract get(collection: "memberAllowlist" | "memberHistory", id: string): Promise<boolean>;
+  abstract allowMember(id: string): void;
   abstract hasEnabledMember(id: string): Promise<boolean>;
   abstract set(collection: CollectionName, document: FirebaseDocument): void;
   abstract delete(collection: CollectionName, id: string): void;
@@ -36,4 +37,5 @@ export type FirebaseIdentity = { mode: "mock" } | { mode: "firebase"; uid: strin
 
 export abstract class FirebaseAuthApi {
   abstract authenticate(request?: Request): Promise<FirebaseIdentity | null>;
+  abstract findOrCreateUser(email: string, displayName: string): Promise<{ uid: string; disabled: boolean } | null>;
 }

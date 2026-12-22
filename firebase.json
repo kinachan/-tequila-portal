@@ -1,0 +1,7 @@
+{
+  "functions": {
+    "source": "functions",
+    "codebase": "tequila-auth",
+    "ignore": ["node_modules", ".git", "test", "firebase-debug.log", "firebase-debug.*.log"]
+  }
+}

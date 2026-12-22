@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, CalendarDays, Pencil, Plus, RefreshCw } from "lucide-react";
+import { ArrowLeft, CalendarDays, Pencil, Plus, RefreshCw, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
 import { request } from "@/lib/api";
@@ -9,6 +9,7 @@ import { formatYen, ticketFinance } from "@/lib/ticket-finance";
 import type { LiveAfterParty } from "@/types/live";
 import { TICKET_STATUSES, type AfterParty, type Ticket, type TicketBook, type TicketInput } from "@/types/ticket";
 import { memberLabel, type MemberReference } from "@/types/task";
+import { DeleteDialog } from "./delete-dialog";
 import { JstDate } from "./jst-date";
 import { LiveLoadState } from "./live-load-state";
 import { AfterPartyRoster } from "./after-party-roster";
@@ -23,6 +24,7 @@ export function TicketManagement({ liveId }: { liveId: string }) {
   const [notice, setNotice] = useState("");
   const [ticketPending, setTicketPending] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState<Ticket | null>(null);
   const [keyword, setKeyword] = useState("");
 
   useEffect(() => {
@@ -56,6 +58,18 @@ export function TicketManagement({ liveId }: { liveId: string }) {
       setEditing(null);
       if (!id) setKeyword("");
       setNotice(id ? "予約を更新しました。" : "予約を登録しました。");
+    } finally {
+      setTicketPending(false);
+    }
+  }
+
+  async function remove(id: string) {
+    setTicketPending(true);
+    setError("");
+    try {
+      await request(`${endpoint}/${encodeURIComponent(id)}`, { method: "DELETE" });
+      setBook((current) => current && { ...current, tickets: current.tickets.filter((ticket) => ticket.id !== id) });
+      setNotice("予約を削除しました。");
     } finally {
       setTicketPending(false);
     }
@@ -120,6 +134,7 @@ export function TicketManagement({ liveId }: { liveId: string }) {
                       <span className={`rounded-md px-2 py-1 ${ticket.status === "paid" ? "bg-green-soft text-green-ink" : ticket.status === "cancelled" ? "bg-subtle text-muted" : "bg-amber-soft text-amber-ink"}`}>{TICKET_STATUSES[ticket.status]}</span>
                       <span className="rounded-md bg-subtle px-2 py-1 text-muted">{ticket.isCollected ? "受取済み" : "未受取"}</span>
                       <button type="button" aria-expanded={editing === ticket.id} aria-label={`${ticket.reading}のチケットを編集`} className="button-secondary size-11 px-0" disabled={ticketPending} onClick={() => setEditing(editing === ticket.id ? null : ticket.id)}><Pencil size={16} aria-hidden="true" /></button>
+                      <button type="button" aria-label={`${ticket.reading}の予約を削除`} aria-haspopup="dialog" className="button-secondary size-11 px-0 text-danger" disabled={quickDisabled} onClick={() => setDeleting(ticket)}><Trash2 size={16} aria-hidden="true" /></button>
                     </div>
                   </div>
                   {ticket.status !== "cancelled" && <label className="mt-1 inline-flex min-h-11 items-center gap-2 rounded-lg text-sm font-semibold"><input type="checkbox" className="size-5 accent-primary" aria-label={`${ticket.reading}のライブ来場済み`} checked={Boolean(ticket.isAttended)} disabled={quickDisabled} onChange={(event) => { const isAttended = event.target.checked; void quickUpdate(() => writeTicket({ isAttended }, ticket.id)); }} />ライブ来場済み</label>}
@@ -136,6 +151,12 @@ export function TicketManagement({ liveId }: { liveId: string }) {
           </div>
         </>
       )}
+      {deleting && <DeleteDialog
+        title={`「${deleting.reading}」の予約を削除しますか？`}
+        description="予約と、その予約の精算・打ち上げ情報を削除します。この操作は取り消せません。"
+        onClose={() => setDeleting(null)}
+        onDelete={() => remove(deleting.id)}
+      />}
     </>
   );
 }

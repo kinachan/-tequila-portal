@@ -11,6 +11,10 @@ import { PUT as vote } from "../src/app/api/schedules/[id]/responses/route.ts";
 import { GET as notifications } from "../src/app/api/schedule-notifications/route.ts";
 import { POST as addLive } from "../src/app/api/lives/route.ts";
 import { GET as liveDetail, PATCH as markMemberPaid, PUT as editLive } from "../src/app/api/lives/[id]/route.ts";
+import { canAccessWorkspace } from "../src/lib/firebase/membership.ts";
+import { MockAuth, MockFirestore, mockFirestore } from "../src/lib/firebase/mock.ts";
+import { seedFirestore } from "../src/lib/firebase/seed.ts";
+import { registerMember } from "../src/lib/members.ts";
 import type { TaskMember } from "../src/types/task.ts";
 
 const url = "http://localhost";
@@ -22,8 +26,66 @@ function write(method: string, body: unknown) {
   return memberRequest(url, { method, body: JSON.stringify(body) });
 }
 
+test("登録したメールアドレスのAuth UIDでメンバーとログイン許可を保存し、再送で重複しない", async () => {
+  const profile = { displayName: "登録テスト", part: "Vo", email: "  VO@example.test ", uid: "client-uid" };
+  for (const email of [undefined, "invalid-email"]) {
+    assert.equal((await addMember(write("POST", { ...profile, email }))).status, 400);
+  }
+
+  const results = await Promise.all([addMember(write("POST", profile)), addMember(write("POST", profile))]);
+  assert.deepEqual(results.map((response) => response.status).sort(), [200, 201]);
+  const expected = await new MockAuth().findOrCreateUser("vo@example.test");
+  assert.notEqual(expected.uid, profile.uid);
+  for (const response of results) {
+    assert.deepEqual((await response.json()).member, {
+      uid: expected.uid, displayName: profile.displayName, part: profile.part, email: "vo@example.test", disabled: false,
+    });
+  }
+  const db = mockFirestore(seedFirestore);
+  assert.equal(await db.runTransaction((transaction) => canAccessWorkspace(transaction, expected.uid)), true);
+  const { members } = await (await directory(memberRequest())).json();
+  assert.equal(members.filter((entry: TaskMember) => entry.email === "vo@example.test").length, 1);
+});
+
+test("登録を実行したメンバーの権限をAuth作成前とFirestore保存前に確認する", async () => {
+  const db = new MockFirestore();
+  const callerUid = "caller";
+  const identity = { mode: "firebase", uid: callerUid } as const;
+  const profile = { displayName: "登録先", part: "Vo", email: "target@example.test" };
+  let calls = 0;
+  const account = { uid: "firebase-assigned-uid", disabled: false };
+  class TestAuth extends MockAuth {
+    async findOrCreateUser(email: string) {
+      assert.equal(email, profile.email);
+      calls++;
+      if (calls === 1) await saveCaller(true);
+      return account;
+    }
+  }
+  const auth = new TestAuth();
+  const register = () => registerMember(write("POST", profile), { auth, db, identity });
+  const saveCaller = (disabled: boolean) => db.runTransaction(async (transaction) => {
+    transaction.set("users", { id: callerUid, position: 0, value: { uid: callerUid, displayName: "申請者", part: "Gt", disabled } });
+    transaction.allowMember(callerUid);
+  });
+
+  assert.equal((await register()).status, 403);
+  assert.equal(calls, 0);
+  await saveCaller(false);
+  assert.equal((await register()).status, 403);
+  assert.equal(calls, 1);
+  assert.equal(await db.runTransaction((transaction) => transaction.get("memberAllowlist", account.uid)), false);
+  assert.equal(await db.runTransaction((transaction) => transaction.hasEnabledMember(account.uid)), false);
+
+  await saveCaller(false);
+  const retried = await register();
+  assert.equal(retried.status, 201);
+  assert.equal((await retried.json()).member.uid, account.uid);
+  assert.equal(await db.runTransaction((transaction) => canAccessWorkspace(transaction, account.uid)), true);
+});
+
 test("名簿の編集と無効化が各機能に反映され、既存の担当・回答・出欠を保持する", async () => {
-  const created = await addMember(write("POST", { displayName: "  新メンバー  ", part: "Sax" }));
+  const created = await addMember(write("POST", { displayName: "  新メンバー  ", part: "Sax", email: " sax@example.test " }));
   assert.equal(created.status, 201);
   const { member } = (await created.json()) as { member: TaskMember };
   assert.equal(member.displayName, "新メンバー");
@@ -64,7 +126,7 @@ test("名簿の編集と無効化が各機能に反映され、既存の担当�
 });
 
 test("履歴がない場合も有効なメンバーの削除を拒否する", async () => {
-  const created = await addMember(write("POST", { displayName: "誤登録", part: "Dr" }));
+  const created = await addMember(write("POST", { displayName: "誤登録", part: "Dr", email: "dr@example.test" }));
   assert.equal(created.status, 201);
   const { member } = await created.json();
   const remove = () => deleteMember(memberRequest(url, { method: "DELETE" }), ctx(member.uid));
@@ -75,7 +137,7 @@ test("履歴がない場合も有効なメンバーの削除を拒否する", as
 });
 
 test("全員チェック・回答の完了判定は有効なメンバーだけで行う", async () => {
-  const { member: departing } = await (await addMember(write("POST", { displayName: "脱退予定", part: "Ba" }))).json();
+  const { member: departing } = await (await addMember(write("POST", { displayName: "脱退予定", part: "Ba", email: "ba@example.test" }))).json();
   const members = ((await (await directory(memberRequest())).json()).members as TaskMember[]).filter((item) => !item.disabled && item.uid !== departing.uid);
   const { task } = await (await addTask(write("POST", { title: "全員確認", assigneeId: "all" }))).json();
   const { schedule } = await (await addSchedule(write("POST", plan))).json();

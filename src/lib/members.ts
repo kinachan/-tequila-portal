@@ -1,5 +1,5 @@
-import { collection } from "./firebase/scope.ts";
-import { randomUUID } from "node:crypto";
+import { collection, type AuthenticatedRequest } from "./firebase/scope.ts";
+import { canAccessWorkspace, isEnabledProfile } from "./firebase/membership.ts";
 import { isObject } from "./api.ts";
 import { memberDeletionAvailableAt } from "./member-retention.ts";
 import type { Collections } from "../types/firebase.ts";
@@ -41,10 +41,51 @@ export function validateMember(input: unknown): { profile: MemberProfile; disabl
   return { profile: { displayName: displayName.trim(), part: part.trim() }, disabled };
 }
 
-export function createMember(profile: MemberProfile) {
-  const member = { uid: randomUUID(), ...profile };
-  collection("users").set(member.uid, member);
-  return member;
+function accessDenied() {
+  return Response.json({ error: "このアプリの利用が許可されていません。" }, { status: 403 });
+}
+
+export async function registerMember(request: Request, { auth, db, identity }: AuthenticatedRequest) {
+  const canRegister = (transaction: Parameters<typeof canAccessWorkspace>[0]) =>
+    identity.mode === "mock" ? Promise.resolve(true) : canAccessWorkspace(transaction, identity.uid);
+  if (identity.mode === "firebase" && !await db.runTransaction(canRegister)) return accessDenied();
+
+  const body: unknown = await request.json().catch(() => null);
+  const result = validateMember(body);
+  if ("error" in result) return Response.json(result, { status: 400 });
+  const email = isObject(body) && typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
+  if (email.length > 254 || !/^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$/u.test(email)) {
+    return Response.json({ error: "Googleログインに使うメールアドレスを入力してください。" }, { status: 400 });
+  }
+
+  // Firebase Auth must run outside the retryable Firestore transaction.
+  const account = await auth.findOrCreateUser(email, result.profile.displayName);
+  if (!account || account.disabled) {
+    return Response.json({ error: "このFirebaseアカウントは登録できません。認証方法と有効状態を確認してください。" }, { status: 409 });
+  }
+
+  return db.runTransaction(async (transaction) => {
+    if (!await canRegister(transaction)) return accessDenied();
+    const { uid } = account;
+    const [members, archived, allowed] = await Promise.all([
+      transaction.list("users"),
+      transaction.get("memberHistory", uid),
+      transaction.get("memberAllowlist", uid),
+    ]);
+    const existing = members.find((record) => record.id === uid);
+    const current = existing?.value as Collections["users"] | undefined;
+    if (archived || (current && (!isEnabledProfile(current) || (current.email && current.email.toLowerCase() !== email)))) {
+      return Response.json({ error: "このアカウントは既存または削除済みのメンバー情報に紐づいています。" }, { status: 409 });
+    }
+    const member = { ...(current ?? { uid, ...result.profile, disabled: false }), email };
+    if (!current || current.email !== email) {
+      delete member.purgeAfter;
+      const position = existing?.position ?? members.reduce((last, record) => Math.max(last, record.position), -1) + 1;
+      transaction.set("users", { id: uid, position, value: member });
+    }
+    if (!allowed) transaction.allowMember(uid);
+    return Response.json({ member }, { status: current ? 200 : 201 });
+  });
 }
 
 export function updateMember(member: Collections["users"], profile: MemberProfile, disabled = Boolean(member.disabled)) {

@@ -26,6 +26,7 @@ export type TaskMember = {
   uid: string;
   displayName: string;
   part: string;
+  email?: string;
   disabled?: boolean;
   disabledAt?: string;
 };

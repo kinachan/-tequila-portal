@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import type { CollectionName, Collections, FirebaseDocument, FirebaseIdentity, FirestoreApi } from "../../types/firebase.ts";
+import type { CollectionName, Collections, FirebaseAuthApi, FirebaseDocument, FirebaseIdentity, FirestoreApi } from "../../types/firebase.ts";
 import { firebaseMode } from "./config.ts";
 import { canAccessWorkspace } from "./membership.ts";
 import { MockAuth, mockFirestore } from "./mock.ts";
@@ -69,6 +69,8 @@ function failure(cause: unknown) {
   return Response.json({ error: "サーバーに接続できませんでした。もう一度お試しください。" }, { status: 503, headers: { "Cache-Control": "no-store" } });
 }
 
+export type AuthenticatedRequest = { auth: FirebaseAuthApi; db: FirestoreApi; identity: FirebaseIdentity };
+
 type Handler<Args extends unknown[]> = (request: Request, ...args: Args) => Response | Promise<Response>;
 
 async function bufferBody(request: Request, limit: number) {
@@ -99,9 +101,8 @@ function tooLarge() {
   return Response.json({ error: "リクエストのサイズが上限を超えています。" }, { status: 413 });
 }
 
-export function memberRoute<Args extends unknown[]>(
-  names: CollectionName[],
-  handler: Handler<Args>,
+export function authenticatedRoute<Args extends unknown[]>(
+  handler: Handler<[AuthenticatedRequest, ...Args]>,
   bodyLimit = { bytes: 1024 * 1024, error: tooLarge },
 ) {
   return async (request: Request, ...args: Args) => {
@@ -111,13 +112,23 @@ export function memberRoute<Args extends unknown[]>(
       if (!identity) return Response.json({ error: "ログインしてください。" }, { status: 401, headers: { "Cache-Control": "no-store" } });
       const replay = await bufferBody(request, bodyLimit.bytes);
       if (!replay) return bodyLimit.error();
-      const response = await respond(db, Array.from(new Set<CollectionName>(["users", ...names])), identity, () => handler(replay(), ...args));
+      const response = await handler(replay(), { auth, db, identity }, ...args);
       response.headers.set("Cache-Control", "no-store");
       return response;
     } catch (cause) {
       return failure(cause);
     }
   };
+}
+
+export function memberRoute<Args extends unknown[]>(
+  names: CollectionName[],
+  handler: Handler<Args>,
+  bodyLimit?: { bytes: number; error: () => Response },
+) {
+  const collections = Array.from(new Set<CollectionName>(["users", ...names]));
+  return authenticatedRoute<Args>((request, { db, identity }, ...args) =>
+    respond(db, collections, identity, () => handler(request, ...args)), bodyLimit);
 }
 
 export function publicRoute<Args extends unknown[]>(names: CollectionName[], handler: Handler<Args>) {

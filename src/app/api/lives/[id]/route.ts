@@ -1,4 +1,4 @@
-import { memberRoute } from "../../../../lib/firebase/scope.ts";
+import { collection, memberRoute } from "../../../../lib/firebase/scope.ts";
 import { availableLiveSchedules, findLive, saveLive, setMemberAfterPartyPaid, validateLive } from "../../../../lib/live-data.ts";
 import { isKnownMember, membersForHistory } from "../../../../lib/members.ts";
 import { isObject } from "../../../../lib/api.ts";
@@ -32,6 +32,21 @@ async function put(request: Request, { params }: Context) {
   return Response.json(saved);
 }
 
+async function remove(_request: Request, { params }: Context) {
+  const { id } = await params;
+  if (!collection("lives").delete(id)) {
+    return Response.json({ error: "ライブが見つかりません。" }, { status: 404 });
+  }
+
+  const tickets = collection("tickets");
+  for (const [ticketId, ticket] of tickets) {
+    if (ticket.liveId === id) tickets.delete(ticketId);
+  }
+  collection("reservationLinks").delete(id);
+  return new Response(null, { status: 204 });
+}
+
+export const DELETE = memberRoute(["lives", "tickets", "reservationLinks"], remove);
 export const GET = memberRoute(["lives", "schedules", "tickets", "memberHistory"], get);
 export const PATCH = memberRoute(["lives", "memberHistory"], patch);
 export const PUT = memberRoute(["lives", "schedules", "memberHistory"], put);
