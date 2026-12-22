@@ -1,0 +1,87 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+@theme inline {
+  --font-sans: "Segoe UI", "Hiragino Sans", "Yu Gothic UI", Meiryo, sans-serif;
+  --color-canvas: var(--canvas);
+  --color-panel: var(--panel);
+  --color-subtle: var(--subtle);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-on-primary: var(--on-primary);
+  --color-green-soft: var(--green-soft);
+  --color-green-ink: var(--green-ink);
+  --color-amber-soft: var(--amber-soft);
+  --color-amber-ink: var(--amber-ink);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --color-saturday: var(--saturday);
+  --color-sunday: var(--sunday);
+}
+
+:root {
+  color-scheme: light;
+  --canvas: #f7f8f5;
+  --panel: #fff;
+  --subtle: #f1f3ee;
+  --ink: #1d241f;
+  --muted: #5d685f;
+  --line: #e0e5dd;
+  --primary: #245d42;
+  --primary-hover: #18472f;
+  --on-primary: #fff;
+  --green-soft: #e7f3e9;
+  --green-ink: #276145;
+  --amber-soft: #fbf1d9;
+  --amber-ink: #77541f;
+  --danger: #a22f36;
+  --danger-soft: #fae9e9;
+  --saturday: #1f52a1;
+  --sunday: #a22935;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --canvas: #151a17;
+  --panel: #1c2420;
+  --subtle: #242e28;
+  --ink: #eef2ec;
+  --muted: #a8b5aa;
+  --line: #354138;
+  --primary: #9addad;
+  --primary-hover: #b5edc4;
+  --on-primary: #15291d;
+  --green-soft: #263e30;
+  --green-ink: #a6e1b6;
+  --amber-soft: #3d3320;
+  --amber-ink: #f0ca83;
+  --danger: #ffb3b5;
+  --danger-soft: #44262a;
+  --saturday: #a0c5ff;
+  --sunday: #ffadb6;
+}
+
+@layer base {
+  body { @apply bg-canvas font-sans text-ink antialiased; }
+  :focus-visible { @apply outline-2 outline-offset-2 outline-primary; }
+  button:not(:disabled), select:not(:disabled) { @apply cursor-pointer; }
+  button:disabled, select:disabled { @apply opacity-60; }
+}
+
+@layer components {
+  .button-primary {
+    @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-primary px-4 text-sm font-semibold text-on-primary motion-safe:transition-colors enabled:hover:bg-primary-hover;
+  }
+
+  .button-secondary {
+    @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-line bg-panel px-4 text-sm font-semibold text-ink motion-safe:transition-colors enabled:hover:bg-subtle;
+  }
+
+  .form-control {
+    @apply min-h-11 w-full rounded-xl border border-line bg-panel px-3 py-2 text-base text-ink placeholder:text-muted sm:text-sm;
+  }
+}
