@@ -96,7 +96,7 @@ test("再有効化で期限を解除し、既存プロフィールの旧TTLフ�
   assert.equal(restored.status, 200);
   assert.equal((await restored.json()).member.disabledAt, undefined);
 
-  const legacy = { uid: "legacy-disabled", displayName: "移行前のメンバー", part: "Dr", disabled: true, purgeAfter: "2026-02-01T00:00:00.000Z" };
+  const legacy = { uid: "legacy-disabled", displayName: "移行前のメンバー", part: "Dr", email: "legacy@example.test", disabled: true, purgeAfter: "2026-02-01T00:00:00.000Z" };
   await mockFirestore(seedFirestore).runTransaction(async (tx) => tx.set("users", { id: legacy.uid, value: legacy, position: 99 }));
   const { members: initial } = await members();
   const migrated = initial.find((item) => item.uid === legacy.uid);

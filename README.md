@@ -54,7 +54,7 @@ npm run dev
 
 | コレクション | ドキュメントID | 保存する型・項目 |
 | --- | --- | --- |
-| `users` | メンバー UID | `TaskMember`。無効化したメンバーは `disabledAt` を持つ |
+| `users` | メンバー UID | `TaskMember`。ログイン用の `email` は必須。無効化したメンバーは `disabledAt` を持つ |
 | `memberHistory` | メンバー UID | 削除後も履歴に表示する UID と表示名 |
 | `memberAllowlist` | Firebase Auth の UID | ドキュメントの存在で許可を判定。メンバー登録時にサーバーが作成 |
 | `tasks` | タスク ID | `Task` |
@@ -72,7 +72,7 @@ npm run dev
 
 1. Firebase プロジェクトで Firestore と Authentication の Google プロバイダを有効にし、アプリのドメインを Authentication の承認済みドメインに登録します。
 2. `firestore.rules` のルールを対象プロジェクトに反映します。Firebase Admin SDK 用に Application Default Credentials を設定します。Vercel でサービスアカウントを使う場合は、`FIREBASE_CLIENT_EMAIL` と `FIREBASE_PRIVATE_KEY` をサーバー専用の環境変数に設定できます。
-3. 初期メンバーは Firebase Auth の UID をドキュメント ID として `memberAllowlist/{uid}` と `users/{uid}` を作成します。後者には `displayName`、`part`、`disabled: false` を登録します。以降はメンバー管理の追加フォームで本人の Google ログイン用メールアドレスを登録してください。Firebase Auth は同じメールアドレスでアカウントをリンクする設定を使用します。
+3. 初期メンバーは Firebase Auth の UID をドキュメント ID として `memberAllowlist/{uid}` と `users/{uid}` を作成します。後者には `displayName`、`part`、`email`（Google ログイン用）、`disabled: false` を登録します。以降はメンバー管理の追加フォームで本人の Google ログイン用メールアドレスを登録してください。Firebase Auth は同じメールアドレスでアカウントをリンクする設定を使用します。
 4. ローカルでは `.env.local` に設定値を入力します。Vercel では同じ項目を対象環境の環境変数に追加します。Web アプリと Admin SDK のプロジェクト ID を一致させ、`TEQUILA_BACKEND=firebase` に変更してから起動または再デプロイします。Google Drive の一覧 API は引き続きモックを返します。
 
 ```dotenv
@@ -89,11 +89,11 @@ Admin SDK にサービスアカウントを指定する場合は、`FIREBASE_CLI
 
 `TEQUILA_PUBLIC_ORIGIN` には来場者向け予約で使用する公開サイトの HTTPS オリジンを設定します。発行する共有リンクもこのオリジンを使います。Vercel の別名ドメインやプレビュー URL で管理画面を利用する場合も、共有リンクの宛先は設定した公開サイトです。
 
-Google の本人確認後に、アプリのサーバーがメンバー資格を判定します。登録のない UID、許可リストにない UID、無効化されたプロフィールは管理セッションを取得できません。メンバー管理から追加すると、サーバーが Firebase Auth でアカウントを作成または取得し、その UID でプロフィールとログイン許可を同一トランザクションに保存します。保存に失敗した場合は同じメールアドレスで再登録できます。以前にアプリ独自の ID で登録したプロフィールは、履歴を保持するため自動統合しません。
+Google の本人確認後に、アプリのサーバーがメンバー資格を判定します。登録のない UID、許可リストにない UID、無効化されたプロフィールは管理セッションを取得できません。メンバー管理から追加すると、サーバーが Firebase Auth でアカウントを作成または取得し、その UID でプロフィールとログイン許可を同一トランザクションに保存します。保存に失敗した場合は同じメールアドレスで再登録できます。メールアドレスはサーバーで形式を検証し、前後の空白を除去して小文字で保存します。プロフィール編集でログイン用メールアドレスの変更はできません。
 
 ### Firebase 側でのログイン制限
 
-`functions/` のブロッキング関数は、クライアントからの新規登録およびログイン時に Firebase が渡す UID を `memberAllowlist/{uid}` と `users/{uid}` に照合します。許可リストにあり、プロフィールが有効な UID だけログインできます。Admin SDK によるメンバー登録と、Vercel 側の JWT・メンバー照合は引き続き使用します。すでに発行されたトークンでアプリにアクセスする場合も、サーバー側で有効状態を確認します。
+`functions/` のブロッキング関数は、クライアントからの新規登録およびログイン時に Firebase が渡す UID を `memberAllowlist/{uid}` と `users/{uid}` に照合します。許可リストにあり、有効なメールアドレスを持つ有効なプロフィールに対応する UID だけログインできます。Admin SDK によるメンバー登録と、Vercel 側の JWT・メンバー照合は引き続き使用します。すでに発行されたトークンでアプリにアクセスする場合も、サーバー側で有効状態を確認します。
 
 1. 対象 Firebase プロジェクトの Authentication を Identity Platform に切り替えます。Cloud Functions のデプロイには Blaze プランが必要です。Google プロバイダと同じメールアドレスでアカウントをリンクする設定を有効にし、匿名認証は無効にします。ブロッキング関数が実行されないカスタム認証は、このアプリでは使用しません。
 2. 初期ユーザーの Firebase Auth の UID と、有効な `users/{uid}` および `memberAllowlist/{uid}` を同じプロジェクトで確認します。Cloud Functions の実行サービスアカウントには Firestore の読み取り権限が必要です。

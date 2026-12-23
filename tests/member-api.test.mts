@@ -28,7 +28,7 @@ function write(method: string, body: unknown) {
 
 test("登録したメールアドレスのAuth UIDでメンバーとログイン許可を保存し、再送で重複しない", async () => {
   const profile = { displayName: "登録テスト", part: "Vo", email: "  VO@example.test ", uid: "client-uid" };
-  for (const email of [undefined, "invalid-email"]) {
+  for (const email of [undefined, null, 123, "", "   ", "invalid-email", "a..b@example.test", "a@-example.test", "a@localhost", "a@ex ample.test", "a".repeat(65) + "@example.test"]) {
     assert.equal((await addMember(write("POST", { ...profile, email }))).status, 400);
   }
 
@@ -65,7 +65,7 @@ test("登録を実行したメンバーの権限をAuth作成前とFirestore保�
   const auth = new TestAuth();
   const register = () => registerMember(write("POST", profile), { auth, db, identity });
   const saveCaller = (disabled: boolean) => db.runTransaction(async (transaction) => {
-    transaction.set("users", { id: callerUid, position: 0, value: { uid: callerUid, displayName: "申請者", part: "Gt", disabled } });
+    transaction.set("users", { id: callerUid, position: 0, value: { uid: callerUid, displayName: "申請者", part: "Gt", email: "caller@example.test", disabled } });
     transaction.allowMember(callerUid);
   });
 
@@ -89,6 +89,9 @@ test("名簿の編集と無効化が各機能に反映され、既存の担当�
   assert.equal(created.status, 201);
   const { member } = (await created.json()) as { member: TaskMember };
   assert.equal(member.displayName, "新メンバー");
+  for (const email of [null, "", "malformed", "other@example.test"]) {
+    assert.equal((await editMember(write("PATCH", { email }), ctx(member.uid))).status, 400);
+  }
   const edited = await editMember(write("PATCH", { displayName: "サックス担当", part: "Alto Sax" }), ctx(member.uid));
   assert.equal(edited.status, 200);
   assert.deepEqual((await edited.json()).member, { ...member, displayName: "サックス担当", part: "Alto Sax", disabled: false });

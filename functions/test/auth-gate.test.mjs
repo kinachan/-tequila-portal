@@ -19,8 +19,8 @@ test("Firebaseの新規登録時とログイン時にブロッキング関数を
 });
 
 test("既存の初期ユーザーと、Firebase Authで追加した有効なメンバーを許可する", async () => {
-  await requireRegisteredMember({ uid: "initial-member" }, records("initial-member", true, {}));
-  await requireRegisteredMember({ uid: "added-member" }, records("added-member", true, { disabled: false }));
+  await requireRegisteredMember({ uid: "initial-member" }, records("initial-member", true, { email: "initial@example.test" }));
+  await requireRegisteredMember({ uid: "added-member" }, records("added-member", true, { email: "added@example.test", disabled: false }));
 });
 
 test("未登録・許可リスト漏れ・無効化済み・不正形式のプロフィールを拒否する", async () => {
@@ -28,9 +28,11 @@ test("未登録・許可リスト漏れ・無効化済み・不正形式のプ�
   for (const [allowlisted, profile] of [
     [false, undefined],
     [true, undefined],
-    [false, { disabled: false }],
-    [true, { disabled: true }],
-    [true, { disabled: "false" }],
+    [false, { email: "member@example.test", disabled: false }],
+    [true, { disabled: false }],
+    [true, { email: "invalid", disabled: false }],
+    [true, { email: "member@example.test", disabled: true }],
+    [true, { email: "member@example.test", disabled: "false" }],
   ]) {
     await assert.rejects(requireRegisteredMember({ uid }, records(uid, allowlisted, profile)), { code: "permission-denied" });
   }

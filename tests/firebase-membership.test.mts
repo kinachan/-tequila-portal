@@ -4,13 +4,16 @@ import { canAccessWorkspace, isEnabledProfile } from "../src/lib/firebase/member
 import { sessionRequestOrigin } from "../src/lib/firebase/session.ts";
 
 test("許可リストと有効なプロフィールの両方があるUIDだけ管理画面を利用できる", async () => {
+  const email = "member@example.test";
   for (const [allowlisted, profile, expected] of [
-    [false, { disabled: false }, false],
+    [false, { email, disabled: false }, false],
     [true, undefined, false],
-    [true, { disabled: true }, false],
-    [true, { disabled: "false" }, false],
-    [true, { disabled: false }, true],
-    [true, {}, true],
+    [true, { disabled: false }, false],
+    [true, { email: "invalid", disabled: false }, false],
+    [true, { email, disabled: true }, false],
+    [true, { email, disabled: "false" }, false],
+    [true, { email, disabled: false }, true],
+    [true, { email }, true],
   ] as const) {
     const uid = "test-member";
     const access = await canAccessWorkspace({

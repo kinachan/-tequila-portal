@@ -1,5 +1,6 @@
 import { collection, memberRoute } from "../../../../lib/firebase/scope.ts";
 import { isObject } from "../../../../lib/api.ts";
+import { normalizeMemberEmail } from "../../../../lib/firebase/membership.ts";
 import { activeMembers, updateMember, validateMember } from "../../../../lib/members.ts";
 import { memberDeletionAvailableAt } from "../../../../lib/member-retention.ts";
 import { reconcileScheduleMembers } from "../../../../lib/schedule-data.ts";
@@ -13,6 +14,9 @@ async function patch(request: Request, { params }: { params: Promise<{ id: strin
   if (!member) return Response.json({ error: "メンバーが見つかりません。" }, { status: 404 });
   const result = validateMember({ ...member, ...body });
   if ("error" in result) return Response.json(result, { status: 400 });
+  if (result.profile.email !== normalizeMemberEmail(member.email)) {
+    return Response.json({ error: "ログイン用メールアドレスはメンバー編集から変更できません。" }, { status: 400 });
+  }
 
   const activeBefore = activeMembers();
   const updated = updateMember(member, result.profile, result.disabled);

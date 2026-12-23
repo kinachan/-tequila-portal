@@ -26,12 +26,12 @@ export type TaskMember = {
   uid: string;
   displayName: string;
   part: string;
-  email?: string;
+  email: string;
   disabled?: boolean;
   disabledAt?: string;
 };
 
-export type MemberProfile = Pick<TaskMember, "displayName" | "part">;
+export type MemberProfile = Pick<TaskMember, "displayName" | "part" | "email">;
 
 export type MemberNameRecord = Pick<TaskMember, "uid" | "displayName">;
 export type MemberReference = MemberNameRecord & { part?: string; disabled?: boolean; archived?: true };

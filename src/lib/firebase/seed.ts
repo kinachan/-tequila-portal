@@ -5,11 +5,11 @@ import type { Song } from '../../types/song.ts';
 import type { CollectionName, Collections } from '../../types/firebase.ts';
 
 const members: TaskMember[] = [
-  { uid: "aki", displayName: "アキ", part: "Vo" },
-  { uid: "ren", displayName: "レン", part: "Gt" },
-  { uid: "yui", displayName: "ユイ", part: "Ba" },
-  { uid: "kai", displayName: "カイ", part: "Dr" },
-  { uid: "haru", displayName: "ハル", part: "Key" },
+  { uid: "aki", displayName: "アキ", part: "Vo", email: "aki@example.test" },
+  { uid: "ren", displayName: "レン", part: "Gt", email: "ren@example.test" },
+  { uid: "yui", displayName: "ユイ", part: "Ba", email: "yui@example.test" },
+  { uid: "kai", displayName: "カイ", part: "Dr", email: "kai@example.test" },
+  { uid: "haru", displayName: "ハル", part: "Key", email: "haru@example.test" },
 ];
 
 function seededTasks() {

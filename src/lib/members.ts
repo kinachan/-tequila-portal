@@ -1,5 +1,5 @@
 import { collection, type AuthenticatedRequest } from "./firebase/scope.ts";
-import { canAccessWorkspace, isEnabledProfile } from "./firebase/membership.ts";
+import { canAccessWorkspace, isEnabledProfile, normalizeMemberEmail } from "./firebase/membership.ts";
 import { isObject } from "./api.ts";
 import { memberDeletionAvailableAt } from "./member-retention.ts";
 import type { Collections } from "../types/firebase.ts";
@@ -38,7 +38,9 @@ export function validateMember(input: unknown): { profile: MemberProfile; disabl
   if (typeof displayName !== "string" || !displayName.trim() || displayName.trim().length > 60) return { error: "表示名を1〜60文字で入力してください。" };
   if (typeof part !== "string" || !part.trim() || part.trim().length > 24 || Object.hasOwn(Object.prototype, part.trim())) return { error: "有効なパートを1〜24文字で入力してください。" };
   if (disabled !== undefined && typeof disabled !== "boolean") return { error: "有効状態を確認してください。" };
-  return { profile: { displayName: displayName.trim(), part: part.trim() }, disabled };
+  const email = normalizeMemberEmail(input.email);
+  if (!email) return { error: "Googleログインに使う有効なメールアドレスを入力してください。" };
+  return { profile: { displayName: displayName.trim(), part: part.trim(), email }, disabled };
 }
 
 function accessDenied() {
@@ -53,13 +55,10 @@ export async function registerMember(request: Request, { auth, db, identity }: A
   const body: unknown = await request.json().catch(() => null);
   const result = validateMember(body);
   if ("error" in result) return Response.json(result, { status: 400 });
-  const email = isObject(body) && typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
-  if (email.length > 254 || !/^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$/u.test(email)) {
-    return Response.json({ error: "Googleログインに使うメールアドレスを入力してください。" }, { status: 400 });
-  }
+  const { email, displayName } = result.profile;
 
   // Firebase Auth must run outside the retryable Firestore transaction.
-  const account = await auth.findOrCreateUser(email, result.profile.displayName);
+  const account = await auth.findOrCreateUser(email, displayName);
   if (!account || account.disabled) {
     return Response.json({ error: "このFirebaseアカウントは登録できません。認証方法と有効状態を確認してください。" }, { status: 409 });
   }
@@ -72,15 +71,13 @@ export async function registerMember(request: Request, { auth, db, identity }: A
       transaction.get("memberHistory", uid),
       transaction.get("memberAllowlist", uid),
     ]);
-    const existing = members.find((record) => record.id === uid);
-    const current = existing?.value as Collections["users"] | undefined;
-    if (archived || (current && (!isEnabledProfile(current) || (current.email && current.email.toLowerCase() !== email)))) {
+    const current = members.find((record) => record.id === uid)?.value as Collections["users"] | undefined;
+    if (archived || (current && (!isEnabledProfile(current) || normalizeMemberEmail(current.email) !== email))) {
       return Response.json({ error: "このアカウントは既存または削除済みのメンバー情報に紐づいています。" }, { status: 409 });
     }
-    const member = { ...(current ?? { uid, ...result.profile, disabled: false }), email };
-    if (!current || current.email !== email) {
-      delete member.purgeAfter;
-      const position = existing?.position ?? members.reduce((last, record) => Math.max(last, record.position), -1) + 1;
+    const member = current ?? { uid, ...result.profile, disabled: false };
+    if (!current) {
+      const position = members.reduce((last, record) => Math.max(last, record.position), -1) + 1;
       transaction.set("users", { id: uid, position, value: member });
     }
     if (!allowed) transaction.allowMember(uid);
@@ -105,7 +102,7 @@ export function updateMember(member: Collections["users"], profile: MemberProfil
 export function migrateMemberRetention() {
   for (const member of collection("users").values()) {
     if ("purgeAfter" in member || (member.disabled && memberDeletionAvailableAt(member.disabledAt) === null)) {
-      updateMember(member, { displayName: member.displayName, part: member.part });
+      updateMember(member, { displayName: member.displayName, part: member.part, email: member.email });
     }
   }
 }
